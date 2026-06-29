@@ -1,0 +1,424 @@
+/* ═══════════════════════════════════════════════
+   HISTORY PAGE – Premium Redesign
+   ═══════════════════════════════════════════════ */
+
+/* ─── Header ─── */
+.history-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.history-icon {
+  font-size: 18px;
+}
+
+.conv-count-badge {
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--bct-gold-pale);
+  color: var(--bct-navy);
+  border: 1px solid rgba(197, 168, 128, 0.3);
+  padding: 2px 9px;
+  border-radius: 20px;
+}
+
+/* ─── Empty state ─── */
+.history-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 60px 24px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.empty-icon {
+  font-size: 42px;
+  background: var(--off-white);
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+}
+
+.history-empty-state p {
+  font-size: 13.5px;
+}
+
+/* ─── Blocs de conversation ─── */
+.conv-block {
+  border-bottom: 1px solid var(--border);
+  transition: background 0.2s ease;
+}
+
+.conv-block:last-child {
+  border-bottom: none;
+}
+
+.conv-block--open>.conv-header {
+  background: var(--bct-gold-pale);
+  border-left: 3px solid var(--bct-gold);
+}
+
+/* ─── En-tête ─── */
+.conv-header {
+  padding: 16px 20px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transition: all 0.2s ease;
+  background: var(--white);
+  text-align: left;
+}
+
+.conv-header:hover {
+  background: var(--off-white);
+}
+
+.conv-header-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+
+.conv-num-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--bct-navy);
+  color: var(--white);
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.conv-question {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-main);
+  line-height: 1.4;
+  margin-bottom: 5px;
+}
+
+.conv-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.meta-sep {
+  opacity: 0.4;
+}
+
+.conv-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.conv-toggle {
+  color: var(--text-muted);
+  font-size: 10px;
+  background: var(--off-white);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.conv-header:hover .conv-toggle {
+  background: var(--border);
+  color: var(--bct-navy);
+}
+
+/* ─── Bouton suppression ─── */
+.conv-delete-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  transition: all 0.15s ease;
+  opacity: 0;
+}
+
+.conv-block:hover .conv-delete-btn {
+  opacity: 1;
+}
+
+.conv-delete-btn:hover {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+/* Confirmation inline */
+.confirm-delete-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--red-bg);
+  border: 1px solid rgba(239, 68, 68, 0.2);
+  border-radius: 8px;
+  padding: 4px 10px 4px 8px;
+  animation: fadeIn 0.15s ease;
+}
+
+.confirm-text {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--red);
+  white-space: nowrap;
+}
+
+.btn-confirm-yes {
+  background: var(--red);
+  color: var(--white);
+  border: none;
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-confirm-yes:hover {
+  background: #dc2626;
+}
+
+.btn-confirm-no {
+  background: var(--white);
+  color: var(--text-sub);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-confirm-no:hover {
+  background: var(--off-white);
+}
+
+/* ─── Corps dépliable ─── */
+.conv-body {
+  padding: 20px 20px 20px 52px;
+  /* aligné avec le badge Q */
+  border-top: 1px dashed var(--border);
+  background: var(--off-white);
+  text-align: left;
+  animation: slideDown 0.25s ease-out;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Réponse bot avec avatar */
+.conv-reponse-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.conv-bot-avatar {
+  font-size: 18px;
+  width: 34px;
+  height: 34px;
+  background: var(--white);
+  border: 1px solid rgba(197, 168, 128, 0.3);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.conv-reponse {
+  font-size: 13.5px;
+  color: var(--text-sub);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  flex: 1;
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 4px 12px 12px 12px;
+  padding: 14px 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+/* ─── Sources ─── */
+.sources-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.src-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: var(--bct-gold-pale);
+  color: var(--bct-navy);
+  font-weight: 600;
+  border: 1px solid rgba(197, 168, 128, 0.25);
+  transition: all 0.2s ease;
+}
+
+.src-chip:hover {
+  background: var(--bct-gold-light);
+  transform: translateY(-1px);
+}
+
+/* ─── Feedback ─── */
+.feedback-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.feedback-label {
+  font-size: 12.5px;
+  color: var(--text-sub);
+  font-weight: 500;
+}
+
+.fb-btn {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.15s ease;
+  box-shadow: var(--shadow-sm);
+  display: inline-flex;
+  align-items: center;
+}
+
+.fb-btn:hover {
+  border-color: var(--bct-gold);
+  background: var(--bct-gold-pale);
+  transform: scale(1.08);
+}
+
+.feedback-tag {
+  font-size: 11px;
+  padding: 2px 8px;
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 600;
+}
+
+/* ─── Actions ─── */
+.history-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.open-chat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  padding: 7px 14px;
+  border-radius: 6px;
+  background: var(--white);
+  border: 1px solid var(--border);
+  color: var(--bct-navy);
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.open-chat-btn:hover {
+  background: var(--bct-gold-pale);
+  border-color: var(--bct-gold);
+  transform: translateY(-1px);
+}
+
+/* ─── Loading dots ─── */
+.loading-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: var(--text-muted);
+  border-radius: 50%;
+  animation: tdot 1.4s infinite ease-in-out;
+}
+
+.loading-dot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.loading-dot:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes tdot {
+
+  0%,
+  80%,
+  100% {
+    transform: scale(0.6);
+    opacity: 0.4;
+  }
+
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}

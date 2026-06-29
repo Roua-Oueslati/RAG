@@ -1,0 +1,344 @@
+/* ═══════════════════════════════════════════════
+   PROFILE PAGE – Premium Design
+   ═══════════════════════════════════════════════ */
+
+.profile-layout {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .profile-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ─── Carte identité gauche ─── */
+.profile-card {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 36px 28px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  position: relative;
+  overflow: hidden;
+}
+
+.profile-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 80px;
+  background: linear-gradient(135deg, var(--bct-navy) 0%, var(--bct-navy-mid) 100%);
+}
+
+/* Avatar */
+.profile-avatar-wrap {
+  position: relative;
+  z-index: 1;
+  margin-top: 8px;
+}
+
+.profile-avatar {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #1a3a5c, var(--bct-gold));
+  color: var(--white);
+  font-family: var(--heading);
+  font-size: 28px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 4px solid var(--white);
+  box-shadow: 0 8px 24px rgba(10, 25, 47, 0.25);
+  letter-spacing: 1px;
+}
+
+.profile-avatar--admin {
+  background: linear-gradient(135deg, #0A192F, #C5A880);
+}
+
+.admin-crown {
+  position: absolute;
+  top: -8px;
+  right: -4px;
+  font-size: 20px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
+}
+
+.profile-name {
+  font-family: var(--heading);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--bct-navy);
+  margin-top: 6px;
+}
+
+.profile-email {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.profile-role-badge {
+  margin-top: 4px;
+}
+
+/* Stats */
+.profile-stats {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  width: 100%;
+  background: var(--off-white);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 0;
+  margin-top: 10px;
+}
+
+.profile-stat {
+  flex: 1;
+  text-align: center;
+}
+
+.profile-stat-val {
+  font-family: var(--heading);
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--bct-navy);
+  line-height: 1.1;
+}
+
+.profile-stat-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 3px;
+  font-weight: 500;
+}
+
+.profile-stat-divider {
+  width: 1px;
+  height: 36px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.profile-joined {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+
+/* ─── Colonne droite ─── */
+.profile-right {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* ─── Info grid ─── */
+.profile-info-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.info-row {
+  display: flex;
+  align-items: center;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--border);
+  gap: 16px;
+}
+
+.info-row:last-child {
+  border-bottom: none;
+}
+
+.info-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  min-width: 180px;
+}
+
+.info-val {
+  font-size: 13.5px;
+  color: var(--text-main);
+  font-weight: 500;
+}
+
+/* ─── Formulaire d'édition des infos ─── */
+.info-edit-form {
+  max-width: 480px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.info-edit-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+/* Lignes en lecture seule dans le formulaire d'édition */
+.info-readonly-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+
+.info-readonly-row .info-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  min-width: 180px;
+}
+
+/* Indice sous un champ */
+.field-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 5px;
+  font-style: italic;
+}
+
+
+/* ─── Sécurité ─── */
+.security-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  color: var(--text-sub);
+}
+
+.security-icon {
+  font-size: 28px;
+  flex-shrink: 0;
+}
+
+.security-hint p {
+  font-size: 13.5px;
+  line-height: 1.6;
+  margin-top: 4px;
+}
+
+/* ─── Password form ─── */
+.pwd-form {
+  max-width: 480px;
+}
+
+.pwd-form-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+/* Indicateur force */
+.pwd-strength {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: -6px;
+  margin-bottom: 8px;
+}
+
+.pwd-strength-bar {
+  flex: 1;
+  height: 5px;
+  background: var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.pwd-strength-fill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.3s ease, background 0.3s ease;
+}
+
+.pwd-strength-fill.weak {
+  background: var(--red);
+}
+
+.pwd-strength-fill.medium {
+  background: var(--amber);
+}
+
+.pwd-strength-fill.strong {
+  background: var(--green);
+}
+
+.pwd-strength-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  min-width: 40px;
+}
+
+/* Input error */
+.input-error {
+  border-color: var(--red) !important;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15) !important;
+}
+
+.field-error {
+  font-size: 12px;
+  color: var(--red);
+  margin-top: 5px;
+  font-weight: 500;
+}
+
+/* ─── Loading dots ─── */
+.ld {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  animation: ldot 1.4s infinite ease-in-out;
+}
+
+.ld:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.ld:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes ldot {
+
+  0%,
+  80%,
+  100% {
+    transform: scale(0.6);
+    opacity: 0.4;
+  }
+
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
