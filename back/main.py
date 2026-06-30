@@ -14,9 +14,9 @@ from auth import get_current_user, create_access_token, verify_password, get_use
 
 app = FastAPI(title="BankRAG API")
 
-# ── Autoriser les requêtes depuis le frontend React (ports 5173 et 5174)
+
 app.add_middleware(CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:5174"],
+    allow_origins=["http://localhost:5173"],
     allow_credentials=True,
     allow_methods=["*"], allow_headers=["*"])
 
@@ -28,12 +28,7 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 def startup():
     init_db()
 
-# ── Hashage des mots de passe avec bcrypt
 pwd_context = CryptContext(schemes=["bcrypt"])
-
-# ════════════════════════════════════════
-#               AUTH
-# ════════════════════════════════════════
 
 class RegisterRequest(BaseModel):
     username: str
@@ -87,9 +82,6 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
         "username": user.username
     }
 
-# ════════════════════════════════════════
-#            DOCUMENTS / CIRCULAIRES
-# ════════════════════════════════════════
 
 @app.post("/admin/upload")
 async def upload_pdf(
@@ -166,9 +158,6 @@ def serve_document_file(doc_id: int, current_user=Depends(get_current_user), db:
         raise HTTPException(404, "Fichier introuvable sur le disque")
     return FileResponse(file_path, media_type="application/pdf", filename=doc.original_name)
 
-# ════════════════════════════════════════
-#               CATÉGORIES
-# ════════════════════════════════════════
 
 @app.get("/admin/categories")
 def list_categories(current_user=Depends(get_current_user), db: Session = Depends(get_db)):
@@ -204,9 +193,6 @@ def delete_category(cat_id: int, current_user=Depends(get_current_user), db: Ses
     db.commit()
     return {"message": "Catégorie supprimée"}
 
-# ════════════════════════════════════════
-#               PROFIL
-# ════════════════════════════════════════
 
 @app.get("/me")
 def get_me(current_user=Depends(get_current_user), db: Session = Depends(get_db)):
@@ -269,9 +255,6 @@ def change_password(req: ChangePasswordRequest, current_user=Depends(get_current
     db.commit()
     return {"message": "Mot de passe mis à jour avec succès"}
 
-# ════════════════════════════════════════
-#          QUESTION / RAG  ← MODIFIÉ ICI
-# ════════════════════════════════════════
 
 class QuestionRequest(BaseModel):
     question: str
@@ -280,7 +263,7 @@ class QuestionRequest(BaseModel):
 @app.post("/question")
 def question(req: QuestionRequest, current_user=Depends(get_current_user), db: Session = Depends(get_db)):
 
-    # ── Étape 1 : créer la session si elle n'existe pas encore
+    # créer la session si elle n'existe pas encore
     session_id = req.session_id
     if not session_id:
         new_session = ChatSession(
@@ -292,9 +275,7 @@ def question(req: QuestionRequest, current_user=Depends(get_current_user), db: S
         db.refresh(new_session)
         session_id = new_session.id
 
-    # ── Étape 2 : récupérer les 10 derniers échanges depuis la BDD
-    #    → permet de reconstruire le contexte même après redémarrage du serveur
-    #    → limite les tokens envoyés au modèle
+    # récupérer les 10 derniers échanges depuis la BDD
     history = []
     if req.session_id:
         messages_db = db.query(Conversation)\
@@ -306,12 +287,10 @@ def question(req: QuestionRequest, current_user=Depends(get_current_user), db: S
         messages_db = list(reversed(messages_db))
         history = [{"question": m.question, "reponse": m.reponse} for m in messages_db]
 
-    # ── Étape 3 : appeler le RAG avec le thread_id et l'historique
-    #    thread_id = session_id → LangGraph identifie la conversation
-    #    history   = 10 derniers échanges → mémoire court-terme
+    # appeler le RAG avec le thread_id et l'historique
     result = ask(req.question, thread_id=str(session_id), history=history)
 
-    # ── Étape 4 : sauvegarder la nouvelle paire question/réponse en BDD
+    # sauvegarder la nouvelle paire question/réponse en BDD
     conv = Conversation(
         session_id=session_id,
         user_id=current_user["id"],
@@ -321,7 +300,6 @@ def question(req: QuestionRequest, current_user=Depends(get_current_user), db: S
     )
     db.add(conv)
 
-    # Mettre à jour le timestamp de la session
     chat_session = db.query(ChatSession).filter(ChatSession.id == session_id).first()
     if chat_session:
         chat_session.updated_at = datetime.utcnow()
@@ -331,10 +309,8 @@ def question(req: QuestionRequest, current_user=Depends(get_current_user), db: S
 
     return {**result, "conversation_id": conv.id, "session_id": session_id}
 
-# ════════════════════════════════════════
-#             HISTORIQUE
-# ════════════════════════════════════════
 
+#historique
 @app.get("/conversations")
 def get_history(current_user=Depends(get_current_user), db: Session = Depends(get_db)):
     # Retourne les 20 dernières sessions de l'utilisateur
@@ -373,10 +349,8 @@ def delete_conversation(session_id: str, current_user=Depends(get_current_user),
     db.commit()
     return {"message": "Conversation supprimée"}
 
-# ════════════════════════════════════════
-#             STATS ADMIN
-# ════════════════════════════════════════
 
+#Stat
 @app.get("/admin/stats")
 def get_stats(current_user=Depends(get_current_user), db: Session = Depends(get_db)):
     if current_user["role"] != "ADMIN":
