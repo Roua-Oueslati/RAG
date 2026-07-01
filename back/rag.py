@@ -75,6 +75,7 @@ def build_rag_agent():
 # ── Instance globale de l'agent (créée une seule fois au démarrage)
 agent = build_rag_agent()
 
+from langchain_core.messages import HumanMessage
 
 def fix_arabic_text_with_llm(text: str) -> str:
     # Si pas de caractères arabes → retourner tel quel
@@ -95,7 +96,8 @@ def fix_arabic_text_with_llm(text: str) -> str:
         return res.content.strip()
     except Exception as e:
         print("Erreur correction IA:", e)
-        return text  # En cas d'erreur → retourner le texte original
+        return text
+
 
 def ask(question: str, thread_id: str = "conversation_1", history: list = None) -> dict:
     # thread_id unique par session → LangGraph isole la mémoire de chaque conversation
@@ -151,8 +153,10 @@ def ask(question: str, thread_id: str = "conversation_1", history: list = None) 
                 # Éviter les doublons 
                 if key not in seen:
                     seen.add(key)
-                    raw_extrait    = " ".join((page_content or "").split())
-
+                    # Extrait brut
+                    raw_extrait = " ".join((page_content or "").split())
+                    
+                    # Correction via IA pour l'arabe haché
                     extrait_propre = fix_arabic_text_with_llm(raw_extrait)
 
                     sources.append({

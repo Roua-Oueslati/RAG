@@ -1,11 +1,10 @@
 import { useState, useEffect, useRef } from "react";
-import { getDocuments, deleteDocument, getDocumentFileUrl } from "../api";
+import { getDocuments, deleteDocument, getDocumentFileUrl, getCategories } from "../api";
 import "../css/DocumentsPage.css";
-
-const CATS = ["all", "credits", "conformite", "epargne", "change", "risques", "general"];
 
 export default function DocumentsPage({ toast }) {
   const [docs,       setDocs]       = useState([]);
+  const [categories, setCategories] = useState([]);
   const [filter,     setFilter]     = useState("all");
   const [search,     setSearch]     = useState("");
   const [loading,    setLoading]    = useState(true);
@@ -16,9 +15,13 @@ export default function DocumentsPage({ toast }) {
 
   const load = () => {
     setLoading(true);
-    getDocuments()
-      .then(setDocs)
-      .catch(() => toast("Erreur chargement documents", "error"))
+    
+    Promise.all([getDocuments(), getCategories()])
+      .then(([documentsData, categoriesData]) => {
+        setDocs(documentsData);
+        setCategories(categoriesData.map(c => c.name));
+      })
+      .catch(() => toast("Erreur chargement des données", "error"))
       .finally(() => setLoading(false));
   };
 
@@ -87,7 +90,7 @@ export default function DocumentsPage({ toast }) {
           />
         </div>
         <div className="filter-chips">
-          {CATS.map(c => (
+          {["all", ...categories].map(c => (
             <button
               key={c}
               className={`filter-chip ${filter === c ? "on" : ""}`}

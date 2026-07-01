@@ -1,5 +1,5 @@
 
-import fitz  # PyMuPDF
+import pdfplumber
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_ollama import OllamaEmbeddings
@@ -16,20 +16,22 @@ load_dotenv()
 def load_pdf(file_path: str, metadata: dict) -> list[Document]:
     """Extrait le texte d'un PDF page par page."""
     docs = []
-    pdf = fitz.open(file_path)
-    for page_num, page in enumerate(pdf):
-        text = page.get_text()
-        if text.strip():  # ignore pages vides
-            docs.append(Document(
-                page_content=text,
-                metadata={
-                    "source": metadata.get("filename", file_path),
-                    "page": page_num + 1,
-                    "categorie": metadata.get("categorie", "general"),
-                    "circulaire_id": metadata.get("circulaire_id", "")
-                }
-            ))
-    pdf.close()
+    try:
+        with pdfplumber.open(file_path) as pdf:
+            for page_num, page in enumerate(pdf.pages):
+                text = page.extract_text()
+                if text and text.strip():  # ignore pages vides
+                    docs.append(Document(
+                        page_content=text,
+                        metadata={
+                            "source": metadata.get("filename", file_path),
+                            "page": page_num + 1,
+                            "categorie": metadata.get("categorie", "general"),
+                            "circulaire_id": metadata.get("circulaire_id", "")
+                        }
+                    ))
+    except Exception as e:
+        print(f"Erreur d'extraction avec pdfplumber : {e}")
     return docs
 
 # Chunking 
