@@ -75,29 +75,6 @@ def build_rag_agent():
 # ── Instance globale de l'agent (créée une seule fois au démarrage)
 agent = build_rag_agent()
 
-from langchain_core.messages import HumanMessage
-
-def fix_arabic_text_with_llm(text: str) -> str:
-    # Si pas de caractères arabes → retourner tel quel
-    if not any('\u0600' <= c <= '\u06FF' for c in text):
-        return text
-    
-    # Demande au LLM de recoller les lettres arabes disjointes (problème PDF)
-    prompt = (
-        "Here is an Arabic text extracted from a PDF where letters are disjointed and have unwanted spaces "
-        "between them (e.g., 'س وات' instead of 'سنوات' or 'م را س ة' instead of 'مراسلة'). "
-        "Reconstruct the original text by fixing the spacing and joining the letters correctly to form valid Arabic words. "
-        "Do NOT translate, do NOT summarize, do NOT add any conversational filler. "
-        "ONLY output the corrected Arabic text.\n\n"
-        f"Text to fix:\n{text}"
-    )
-    try:
-        res = model.invoke([HumanMessage(content=prompt)])
-        return res.content.strip()
-    except Exception as e:
-        print("Erreur correction IA:", e)
-        return text
-
 
 def ask(question: str, thread_id: str = "conversation_1", history: list = None) -> dict:
     # thread_id unique par session → LangGraph isole la mémoire de chaque conversation
@@ -153,11 +130,8 @@ def ask(question: str, thread_id: str = "conversation_1", history: list = None) 
                 # Éviter les doublons 
                 if key not in seen:
                     seen.add(key)
-                    # Extrait brut
-                    raw_extrait = " ".join((page_content or "").split())
-                    
-                    # Correction via IA pour l'arabe haché
-                    extrait_propre = fix_arabic_text_with_llm(raw_extrait)
+                    # Extrait brut sans correction IA
+                    extrait_propre = " ".join((page_content or "").split())
 
                     sources.append({
                         "fichier":   fichier,
