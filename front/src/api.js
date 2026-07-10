@@ -113,6 +113,27 @@ export function getDocumentFileUrl(id) {
   return `${BASE}/admin/documents/${id}/file`;
 }
 
+export async function getDocumentsAVerifier() {
+  const res = await fetch(`${BASE}/admin/documents/a-verifier`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error("Erreur chargement documents à vérifier");
+  return res.json();
+}
+
+export async function confirmerRemplacement(docId, ancienDocId) {
+  const res = await fetch(`${BASE}/admin/documents/${docId}/confirmer-remplacement`, {
+    method: "POST",
+    headers: authHeaders(true),
+    body: JSON.stringify({ ancien_doc_id: ancienDocId }),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.detail || "Erreur confirmation remplacement");
+  }
+  return res.json();
+}
+
 export async function askQuestion(question, sessionId = null) {
   const body = { question };
   if (sessionId) body.session_id = sessionId;
@@ -203,5 +224,17 @@ export async function deleteCategory(id) {
     headers: authHeaders(),
   });
   if (!res.ok) throw new Error("Erreur suppression catégorie");
+  return res.json();
+}
+
+export async function rejeterSuggestion(docId) {
+  const res = await fetch(`${BASE}/admin/documents/${docId}/rejeter-suggestion`, {
+    method: "POST",
+    headers: authHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.detail || "Erreur rejet suggestion");
+  }
   return res.json();
 }

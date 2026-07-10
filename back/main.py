@@ -7,9 +7,9 @@ from datetime import datetime
 import shutil, os, uuid
 from passlib.context import CryptContext
 
-from database import get_db, init_db, Document, Conversation, ChatSession, Category, StatusEnum, User, RoleEnum, FeedbackEnum
+from database import get_db, init_db, Document, Conversation, ChatSession, Category, StatusEnum, User, RoleEnum, FeedbackEnum, ValiditeEnum, ModificationArticle
 from rag import ask
-from ingest import index_pdf
+from ingest import index_pdf, extraire_numero_reference, detecter_remplacement, detecter_langue, detecter_candidat_semantique, detecter_modification_partielle, mettre_a_jour_statut_qdrant, supprimer_chunks_qdrant
 from auth import get_current_user, create_access_token, verify_password, get_user_from_db
 
 app = FastAPI(title="BankRAG API")
@@ -87,6 +87,7 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
 async def upload_pdf(
     file: UploadFile = File(...),
     categorie: str = Form("general"),
+    remplace_reference_manuelle: str = Form(""),
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -100,11 +101,16 @@ async def upload_pdf(
     with open(file_path, "wb") as f:
         shutil.copyfileobj(file.file, f)
 
-    # Enregistrement en BDD avec statut PENDING
+    langue = detecter_langue(file_path)
+    numero_reference = extraire_numero_reference(file_path)
+
     doc = Document(
         filename=filename,
         original_name=file.filename,
         categorie=categorie,
+        numero_reference=numero_reference,
+        statut_validite=ValiditeEnum.ACTIF,
+        langue=langue,
         status=StatusEnum.PENDING,
         uploaded_by=current_user["id"]
     )
@@ -112,40 +118,324 @@ async def upload_pdf(
     db.commit()
     db.refresh(doc)
 
+    # détection d'une modification partielle (un seul article)
+    modif_partielle = detecter_modification_partielle(file_path)
+    modif_partielle_enregistree = False
+
+    if modif_partielle:
+        # NOUVEAU : toujours stocker l'info détectée sur le document lui-même,
+        # que la circulaire visée (modif_partielle["ref_circulaire"]) existe
+        # déjà en base ou non. Avant, rien n'était enregistré si l'ancienne
+        # circulaire n'était pas encore uploadée, donc l'info restait
+        # invisible partout sauf sur le message de succès de l'upload lui-même.
+        doc.modifie_article_numero = modif_partielle["numero_article"]
+        doc.modifie_ref_circulaire = modif_partielle["ref_circulaire"]
+        db.commit()
+
+        ancien_doc_ref = db.query(Document).filter(
+            Document.numero_reference == modif_partielle["ref_circulaire"]
+        ).first()
+        if ancien_doc_ref:
+            db.add(ModificationArticle(
+                ancien_doc_id=ancien_doc_ref.id,
+                numero_article=modif_partielle["numero_article"],
+                nouveau_doc_id=doc.id,
+            ))
+            db.commit()
+            modif_partielle_enregistree = True
+        
+    ref_remplacee = None if modif_partielle_enregistree else (remplace_reference_manuelle.strip() or None)
+    a_verifier = False
+
+    if not modif_partielle_enregistree and not ref_remplacee:
+        detection = detecter_remplacement(file_path)
+        ref_remplacee = detection["ref_remplacee"]
+        a_verifier = detection["a_verifier"]
+
+    if ref_remplacee:
+        ancien_doc = db.query(Document).filter(
+            Document.numero_reference == ref_remplacee
+        ).first()
+        if ancien_doc:
+            ancien_doc.statut_validite = ValiditeEnum.EXPIRE
+            ancien_doc.remplacee_par_id = doc.id
+            doc.remplace_id = ancien_doc.id
+            db.commit()
+        else:
+            a_verifier = True
+
+    doc.a_verifier = a_verifier
+    db.commit()
+
     # Indexation dans Qdrant (RAG)
     try:
         nb_chunks = index_pdf(file_path, {
             "filename": file.filename,
             "categorie": categorie,
-            "circulaire_id": str(doc.id)
+            "circulaire_id": str(doc.id),
+            "numero_reference": numero_reference or "",
+            "statut_validite": doc.statut_validite.value,
+            "langue": langue,   # NOUVEAU : "ar" ou "fr"
         })
         doc.status = StatusEnum.INDEXED
         doc.chunk_count = nb_chunks
         doc.indexed_at = datetime.utcnow()
         db.commit()
-        return {"message": "Indexé", "chunks": nb_chunks, "doc_id": doc.id}
+
+        if ref_remplacee and ancien_doc:
+            mettre_a_jour_statut_qdrant(ancien_doc.id, "expire")
+
+        if not ref_remplacee and not doc.a_verifier:
+            candidat = detecter_candidat_semantique(doc.id, categorie, seuil=0.85, db_session=db)
+            if candidat["candidat_id"]:
+                doc.a_verifier = True
+                doc.candidat_suggere_id = candidat["candidat_id"]
+                doc.candidat_suggere_score = round(candidat["score"], 3)
+                db.commit()
+
+        return {
+            "message": "Indexé",
+            "chunks": nb_chunks,
+            "doc_id": doc.id,
+            "numero_reference": numero_reference,
+            "remplace_doc_id": doc.remplace_id,
+            # CORRECTION : référence lisible de l'ANCIENNE circulaire remplacée
+            # (c'est ça qu'il faut afficher côté front, pas l'id interne brut)
+            "remplace_numero_reference": ancien_doc.numero_reference if (doc.remplace_id and ancien_doc) else None,
+            "remplace_nom_fichier": ancien_doc.original_name if (doc.remplace_id and ancien_doc) else None,
+            "a_verifier": doc.a_verifier,
+            "candidat_suggere_id": doc.candidat_suggere_id,
+            # NOUVEAU : info sur la modification partielle si détectée
+            "modification_partielle": {
+                "numero_article": modif_partielle["numero_article"],
+                "ref_circulaire": modif_partielle["ref_circulaire"],
+                "enregistree": modif_partielle_enregistree,
+            } if modif_partielle else None,
+        }
     except Exception as e:
         doc.status = StatusEnum.ERROR
         db.commit()
         raise HTTPException(500, f"Erreur indexation : {e}")
+
 
 @app.get("/admin/documents")
 def list_documents(current_user=Depends(get_current_user), db: Session = Depends(get_db)):
     if current_user["role"] != "ADMIN":
         raise HTTPException(403)
     docs = db.query(Document).order_by(Document.upload_date.desc()).all()
-    return [{"id": d.id, "nom": d.original_name, "categorie": d.categorie,
-             "statut": d.status, "chunks": d.chunk_count, "date": d.upload_date} for d in docs]
+    result = []
+    for d in docs:
+        # CORRECTION : résoudre les id de remplacement en références lisibles
+        # (numero_reference), pas juste l'id interne — c'est ce qui doit
+        # s'afficher côté front, pas "remplace_id: 17"
+        remplace_ref, remplace_nom = None, None
+        if d.remplace_id:
+            ancien = db.query(Document).filter(Document.id == d.remplace_id).first()
+            if ancien:
+                remplace_ref, remplace_nom = ancien.numero_reference, ancien.original_name
 
-@app.delete("/admin/documents/{doc_id}")
-def delete_document(doc_id: int, current_user=Depends(get_current_user), db: Session = Depends(get_db)):
+        remplacee_par_ref, remplacee_par_nom = None, None
+        if d.remplacee_par_id:
+            nouveau = db.query(Document).filter(Document.id == d.remplacee_par_id).first()
+            if nouveau:
+                remplacee_par_ref, remplacee_par_nom = nouveau.numero_reference, nouveau.original_name
+
+        # NOUVEAU : modifications partielles (article par article), lues
+        # directement depuis Document.modifie_article_numero /
+        # modifie_ref_circulaire -- toujours renseignés dès la détection,
+        # que la circulaire visée existe déjà en base ou non. (L'ancienne
+        # version dépendait de ModificationArticle, qui ne s'enregistre que
+        # si l'ancienne circulaire est déjà présente -- donc invisible sinon.)
+        modifie_articles = []
+        if d.modifie_article_numero and d.modifie_ref_circulaire:
+            cible = db.query(Document).filter(
+                Document.numero_reference == d.modifie_ref_circulaire
+            ).first()
+            modifie_articles.append({
+                "numero_article": d.modifie_article_numero,
+                "ref_circulaire": d.modifie_ref_circulaire,
+                "nom_circulaire": cible.original_name if cible else None,
+                "circulaire_en_base": cible is not None,  # utile pour signaler "pas encore uploadée"
+            })
+
+        # Sens inverse : quels autres documents déclarent modifier UN
+        # ARTICLE de celui-ci (recherche par référence, pas par FK, pour la
+        # même raison que ci-dessus).
+        modifie_par_articles = []
+        if d.numero_reference:
+            modificateurs = db.query(Document).filter(
+                Document.modifie_ref_circulaire == d.numero_reference
+            ).all()
+            for m in modificateurs:
+                modifie_par_articles.append({
+                    "numero_article": m.modifie_article_numero,
+                    "ref_circulaire": m.numero_reference,
+                    "nom_circulaire": m.original_name,
+                })
+
+        result.append({
+            "id": d.id, "nom": d.original_name, "categorie": d.categorie,
+            "statut": d.status, "chunks": d.chunk_count, "date": d.upload_date,
+            "numero_reference": d.numero_reference,
+            "statut_validite": d.statut_validite.value if d.statut_validite else None,
+            "remplace_id": d.remplace_id,
+            "remplacee_par_id": d.remplacee_par_id,
+            # ── NOUVEAU : références lisibles (pas d'id bruts) ──
+            "remplace_numero_reference": remplace_ref,       # cette circulaire remplace X
+            "remplace_nom_fichier": remplace_nom,
+            "remplacee_par_numero_reference": remplacee_par_ref,  # cette circulaire est remplacée par Y
+            "remplacee_par_nom_fichier": remplacee_par_nom,
+            # ── NOUVEAU : modifications partielles (article par article) ──
+            "modifie_articles": modifie_articles,          # ce doc modifie l'article X d'une autre circulaire
+            "modifie_par_articles": modifie_par_articles,  # un article de ce doc a été modifié par une autre circulaire
+            "a_verifier": d.a_verifier,
+        })
+    return result
+
+
+@app.get("/admin/documents/a-verifier")
+def list_documents_a_verifier(current_user=Depends(get_current_user), db: Session = Depends(get_db)):
     if current_user["role"] != "ADMIN":
         raise HTTPException(403)
+    docs = db.query(Document).filter(Document.a_verifier == True).all()
+    result = []
+    for d in docs:
+        candidat_nom = None
+        if d.candidat_suggere_id:
+            candidat = db.query(Document).filter(Document.id == d.candidat_suggere_id).first()
+            candidat_nom = candidat.original_name if candidat else None
+        result.append({
+            "id": d.id, "nom": d.original_name, "numero_reference": d.numero_reference,
+            "date": d.upload_date,
+            # ── NOUVEAU : suggestion issue de la similarité de contenu (cas 3)
+            "candidat_suggere_id": d.candidat_suggere_id,
+            "candidat_suggere_nom": candidat_nom,
+            "candidat_suggere_score": d.candidat_suggere_score,
+        })
+    return result
+
+
+class ConfirmerRemplacementRequest(BaseModel):
+    ancien_doc_id: int
+
+
+@app.post("/admin/documents/{doc_id}/confirmer-remplacement")
+def confirmer_remplacement(
+    doc_id: int,
+    req: ConfirmerRemplacementRequest,
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if current_user["role"] != "ADMIN":
+        raise HTTPException(403)
+
     doc = db.query(Document).filter(Document.id == doc_id).first()
-    if not doc: raise HTTPException(404)
+    ancien_doc = db.query(Document).filter(Document.id == req.ancien_doc_id).first()
+    if not doc or not ancien_doc:
+        raise HTTPException(404, "Document introuvable")
+
+    ancien_doc.statut_validite = ValiditeEnum.EXPIRE
+    ancien_doc.remplacee_par_id = doc.id
+    doc.remplace_id = ancien_doc.id
+    doc.a_verifier = False
+    db.commit()
+
+    # NOUVEAU : la base est déjà confirmée à ce stade -- si Qdrant est
+    # injoignable (conteneur arrêté, mauvais QDRANT_URL, etc.), on ne veut
+    # pas faire planter toute la requête en 500 pour un problème de
+    # synchronisation secondaire. On le signale plutôt via un avertissement
+    # dans la réponse, visible côté front, au lieu d'une erreur opaque.
+    qdrant_warning = None
+    try:
+        mettre_a_jour_statut_qdrant(ancien_doc.id, "expire")
+    except Exception as e:
+        print(f"Erreur mise à jour Qdrant (confirmer-remplacement, doc {ancien_doc.id}) : {e}")
+        qdrant_warning = "Remplacement confirmé en base, mais la synchronisation Qdrant a échoué — vérifiez que Qdrant est bien démarré."
+
+    return {
+        "message": "Remplacement confirmé",
+        "doc_id": doc.id,
+        "ancien_doc_id": ancien_doc.id,
+        "avertissement": qdrant_warning,
+    }
+
+
+@app.post("/admin/documents/{doc_id}/rejeter-suggestion")
+def rejeter_suggestion(
+    doc_id: int,
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """NOUVEAU : contrairement à DELETE /admin/documents/{doc_id} qui supprime
+    tout le document (fichier + index Qdrant), cet endpoint sert le bouton
+    🗑 de l'onglet "À vérifier" -- il ne fait que rejeter la suggestion de
+    remplacement/candidat sémantique. Le document reste indexé et consultable,
+    seul le lien 'a_verifier' / 'candidat_suggere_id' est effacé."""
+    if current_user["role"] != "ADMIN":
+        raise HTTPException(403)
+
+    doc = db.query(Document).filter(Document.id == doc_id).first()
+    if not doc:
+        raise HTTPException(404, "Document introuvable")
+
+    doc.a_verifier = False
+    doc.candidat_suggere_id = None
+    doc.candidat_suggere_score = None
+    db.commit()
+
+    return {"message": "Suggestion rejetée", "doc_id": doc.id}
+
+
+@app.delete("/admin/documents/{doc_id}")
+def delete_document(
+    doc_id: int,
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if current_user["role"] != "ADMIN":
+        raise HTTPException(403)
+
+    doc = db.query(Document).filter(Document.id == doc_id).first()
+
+    if not doc:
+        raise HTTPException(404, "Document introuvable")
+
+    # Retirer les relations de remplacement
+    db.query(Document).filter(
+        Document.remplace_id == doc_id
+    ).update(
+        {"remplace_id": None}
+    )
+
+    db.query(Document).filter(
+        Document.remplacee_par_id == doc_id
+    ).update(
+        {"remplacee_par_id": None}
+    )
+
+    db.commit()
+
+    # NOUVEAU : avant, seule la ligne en base était supprimée -- le fichier
+    # PDF restait orphelin sur le disque, et ses chunks restaient orphelins
+    # dans Qdrant (pouvant continuer à ressortir dans les réponses du RAG
+    # alors que le document n'existe plus). On nettoie les 3 maintenant.
+    file_path = os.path.join(UPLOAD_DIR, doc.filename)
+    if os.path.exists(file_path):
+        try:
+            os.remove(file_path)
+        except Exception as e:
+            print(f"Erreur suppression fichier {file_path} : {e}")
+
+    try:
+        supprimer_chunks_qdrant(doc.id)
+    except Exception as e:
+        print(f"Erreur suppression chunks Qdrant pour doc {doc.id} : {e}")
+
+    # Suppression du document
     db.delete(doc)
     db.commit()
-    return {"message": "Supprimé"}
+
+    return {"message": "Document supprimé"}
 
 @app.get("/admin/documents/{doc_id}/file")
 def serve_document_file(doc_id: int, current_user=Depends(get_current_user), db: Session = Depends(get_db)):
@@ -399,4 +689,7 @@ def get_users(current_user=Depends(get_current_user), db: Session = Depends(get_
     if current_user["role"] != "ADMIN":
         raise HTTPException(403)
     users = db.query(User).all()
-    return [{"id": u.id, "username": u.username, "email": u.email, "role": u.role, "is_active": u.is_active} for u in users]
+    return [{
+        "id": u.id, "username": u.username, "email": u.email,
+        "role": u.role.value, "is_active": u.is_active, "created_at": u.created_at
+    } for u in users]

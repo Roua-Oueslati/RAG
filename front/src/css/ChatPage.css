@@ -463,6 +463,14 @@
   font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
 }
 
+.src-extrait--fr {
+  padding: 0 0 0 12px;
+  border-right: none;
+  border-left: 3px solid var(--bct-gold);
+  text-align: left;
+  direction: ltr;
+}
+
 /* ─── Empty State ─── */
 .chat-empty {
   flex: 1;

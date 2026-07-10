@@ -85,7 +85,13 @@ function SourcesSection({ sources }) {
                 <span className="src-popover-page">Page {s.page}</span>
               </div>
               <div className="src-popover-body">
-                <blockquote className="src-extrait" dir="rtl" lang="ar">"{s.extrait}"</blockquote>
+                <blockquote 
+                  className={`src-extrait ${/[\u0600-\u06FF]/.test(s.extrait || s.fichier) ? '' : 'src-extrait--fr'}`} 
+                  dir={/[\u0600-\u06FF]/.test(s.extrait || s.fichier) ? "rtl" : "ltr"} 
+                  lang={/[\u0600-\u06FF]/.test(s.extrait || s.fichier) ? "ar" : "fr"}
+                >
+                  "{s.extrait}"
+                </blockquote>
               </div>
             </div>
           )}

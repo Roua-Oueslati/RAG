@@ -5,7 +5,7 @@ import "../css/UploadPage.css";
 const STEPS = [
   "Extraction du texte PDF (PyMuPDF)",
   "Découpage en chunks (LangChain)",
-  "Vectorisation Ollama nomic-embed-text (local)",
+  "Vectorisation Ollama bge-m3 (local)",
   "Stockage dans Qdrant (local)",
   "Mise à jour PostgreSQL (statut: indexed)",
 ];
@@ -13,6 +13,7 @@ const STEPS = [
 export default function UploadPage({ toast }) {
   const [file, setFile]       = useState(null);
   const [cat, setCat]         = useState("general");
+  const [remplaceRef, setRemplaceRef] = useState("");
   const [status, setStatus]   = useState("idle"); 
   const [progress, setProgress] = useState(0);
   const [result, setResult]   = useState(null);
@@ -75,6 +76,9 @@ export default function UploadPage({ toast }) {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("categorie", cat);
+    if (remplaceRef.trim()) {
+      formData.append("remplace_reference_manuelle", remplaceRef.trim());
+    }
 
     try {
       const res = await uploadPDF(formData);
@@ -90,7 +94,7 @@ export default function UploadPage({ toast }) {
     }
   };
 
-  const reset = () => { setFile(null); setStatus("idle"); setProgress(0); setResult(null); };
+  const reset = () => { setFile(null); setStatus("idle"); setProgress(0); setResult(null); setRemplaceRef(""); };
 
   return (
     <div className="page-body">
@@ -157,6 +161,16 @@ export default function UploadPage({ toast }) {
                     {categories.length === 0 && <option value="general">Général</option>}
                   </select>
                 </div>
+                <div className="form-group">
+                  <label className="form-label">Référence à remplacer (optionnel)</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Ex: Circulaire 2024-01"
+                    value={remplaceRef}
+                    onChange={e => setRemplaceRef(e.target.value)}
+                  />
+                </div>
                 <div className="btn-row">
                   <button className="btn btn-gold" onClick={handleUpload}>⬆ Indexer la circulaire</button>
                   <button className="btn btn-outline" onClick={reset}>Annuler</button>
@@ -184,8 +198,25 @@ export default function UploadPage({ toast }) {
             {status === "done" && result && (
               <div className="result-box result-ok">
                 <div className="result-title">✓ Indexée avec succès</div>
-                <div className="result-detail">{result.chunks} chunks dans Qdrant </div>
-                <button className="btn btn-outline btn-sm" style={{ marginTop: 9 }} onClick={reset}>Uploader une autre</button>
+                <div className="result-detail" style={{ marginBottom: "8px" }}>
+                  <strong>{result.chunks}</strong> chunks extraits et indexés.
+                  {result.numero_reference && <div>Référence détectée : <strong>{result.numero_reference}</strong></div>}
+                  {result.remplace_doc_id && (
+                    <div style={{ color: "var(--bct-gold)" }}>
+                      ↻ Remplace la circulaire{" "}
+                      <strong>{result.remplace_numero_reference || `n°${result.remplace_doc_id}`}</strong>
+                      {result.remplace_nom_fichier && ` (${result.remplace_nom_fichier})`}
+                      {" "}— marquée comme expirée.
+                    </div>
+                  )}
+                  {result.a_verifier && <div style={{ color: "var(--red)" }}>Un remplacement potentiel a été détecté. <strong>Veuillez le vérifier dans l'onglet "À vérifier"</strong>.</div>}
+                  {result.modification_partielle && (
+                    <div style={{ background: "#f1f5f9", padding: "8px", borderRadius: "6px", marginTop: "8px", fontSize: "13px" }}>
+                      <strong>Modification d'article détectée :</strong> L'article {result.modification_partielle.numero_article} de la circulaire {result.modification_partielle.ref_circulaire} a été modifié.
+                    </div>
+                  )}
+                </div>
+                <button className="btn btn-outline btn-sm" onClick={reset}>Uploader une autre</button>
               </div>
             )}
 
