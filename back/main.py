@@ -263,7 +263,7 @@ def list_documents(current_user=Depends(get_current_user), db: Session = Depends
         result.append({
             "id": d.id, "nom": d.original_name, "categorie": d.categorie,
 
-            "statut": d.status, "chunks": d.chunk_count, "date": d.upload_date.isoformat() if d.upload_date else None,
+            "statut": d.status, "chunks": d.chunk_count, "date": d.upload_date.isoformat() + "Z" if d.upload_date else None,
             "numero_reference": d.numero_reference,
             "statut_validite": d.statut_validite.value if d.statut_validite else None,
             "remplace_id": d.remplace_id,
@@ -294,7 +294,7 @@ def list_documents_a_verifier(current_user=Depends(get_current_user), db: Sessio
             candidat_nom = candidat.original_name if candidat else None
         result.append({
             "id": d.id, "nom": d.original_name, "numero_reference": d.numero_reference,
-            "date": d.upload_date,
+            "date": d.upload_date.isoformat() + "Z" if d.upload_date else None,
             "candidat_suggere_id": d.candidat_suggere_id,
             "candidat_suggere_nom": candidat_nom,
             "candidat_suggere_score": d.candidat_suggere_score,
@@ -481,7 +481,7 @@ def get_me(current_user=Depends(get_current_user), db: Session = Depends(get_db)
         "username":   user.username,
         "email":      user.email,
         "role":       user.role.value,
-        "created_at": user.created_at,
+        "created_at": user.created_at.isoformat() + "Z" if user.created_at else None,
         "is_active":  user.is_active,
         "nb_convs":   nb_convs,
     }
@@ -593,7 +593,7 @@ def get_history(current_user=Depends(get_current_user), db: Session = Depends(ge
     sessions = db.query(ChatSession)\
         .filter(ChatSession.user_id == current_user["id"])\
         .order_by(ChatSession.updated_at.desc()).limit(20).all()
-    return [{"id": s.id, "question": s.title, "date": s.updated_at} for s in sessions]
+    return [{"id": s.id, "question": s.title, "date": s.updated_at.isoformat() + "Z" if s.updated_at else None} for s in sessions]
 
 @app.get("/conversations/{session_id}/messages")
 def get_session_messages(session_id: str, current_user=Depends(get_current_user), db: Session = Depends(get_db)):
@@ -602,7 +602,7 @@ def get_session_messages(session_id: str, current_user=Depends(get_current_user)
     if not session:
         raise HTTPException(404, "Session introuvable")
     messages = db.query(Conversation).filter(Conversation.session_id == session_id).order_by(Conversation.timestamp.asc()).all()
-    return [{"id": m.id, "question": m.question, "reponse": m.reponse, "sources": m.sources, "date": m.timestamp} for m in messages]
+    return [{"id": m.id, "question": m.question, "reponse": m.reponse, "sources": m.sources, "date": m.timestamp.isoformat() + "Z" if m.timestamp else None} for m in messages]
 
 @app.patch("/conversations/{conv_id}/feedback")
 def feedback(conv_id: int, feedback: str, current_user=Depends(get_current_user), db: Session = Depends(get_db)):
@@ -655,11 +655,11 @@ def get_stats(current_user=Depends(get_current_user), db: Session = Depends(get_
             "username":      u.username,
             "email":         u.email,
             "is_active":     u.is_active,
-            "created_at":    u.created_at,
+            "created_at":    u.created_at.isoformat() + "Z" if u.created_at else None,
             "nb_convs":      nb_convs,
             "nb_positive":   nb_pos,
             "nb_negative":   nb_neg,
-            "last_activity": last_conv.timestamp if last_conv else None,
+            "last_activity": last_conv.timestamp.isoformat() + "Z" if (last_conv and last_conv.timestamp) else None,
         })
     return {
         "documents":     total_docs,
@@ -677,5 +677,5 @@ def get_users(current_user=Depends(get_current_user), db: Session = Depends(get_
     users = db.query(User).all()
     return [{
         "id": u.id, "username": u.username, "email": u.email,
-        "role": u.role.value, "is_active": u.is_active, "created_at": u.created_at
+        "role": u.role.value, "is_active": u.is_active, "created_at": u.created_at.isoformat() + "Z" if u.created_at else None
     } for u in users]
