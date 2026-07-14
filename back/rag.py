@@ -152,18 +152,6 @@ def enrichir_contexte_avec_nouvelles_versions(query: str, retrieved_docs: list) 
 def retrieve_context(query: str):
     """Retrouve les circulaires pertinentes pour répondre à la question (query)."""
 
-    # ── NOUVEAU : cache Redis autour de TOUT le pipeline de récupération
-    # (recherche initiale + enrichissement avec anciennes/nouvelles versions).
-    # C'est particulièrement rentable ici car enrichir_contexte_avec_nouvelles_versions
-    # peut déclencher PLUSIEURS appels similarity_search supplémentaires
-    # (un par circulaire expirée/remplaçante trouvée), en plus des requêtes
-    # SQL sur Document/ModificationArticle -- bien plus coûteux que la simple
-    # recherche vectorielle initiale.
-    #
-    # Clé de cache = texte de la question normalisé (minuscule, espaces
-    # superflus retirés). Le résultat mis en cache est déjà le contenu FINAL
-    # annoté (⚠️/✅/❌ déjà préfixés dans page_content), donc un cache hit
-    # est immédiat, sans aucun recalcul.
     cle_requete = query.strip().lower()
     resultat_cache = cache_get("retrieve", cle_requete)
 

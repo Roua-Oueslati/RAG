@@ -48,7 +48,6 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
     existing_email = db.query(User).filter(User.email == req.email).first()
     if existing_email:
         raise HTTPException(400, "Email déjà utilisé")
-    # Création de l'utilisateur avec mot de passe hashé
     user = User(
         username=req.username,
         email=req.email,
@@ -72,7 +71,6 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
         raise HTTPException(401, "Identifiants incorrects")
     if not user.is_active:
         raise HTTPException(403, "Compte désactivé")
-    # Génération du token JWT
     token = create_access_token({
         "sub": user.username,
         "role": user.role.value,
@@ -96,7 +94,6 @@ async def upload_pdf(
     if current_user["role"] != "ADMIN":
         raise HTTPException(403, "Accès refusé")
 
-    # Sauvegarde physique du fichier
     file_id = str(uuid.uuid4())
     filename = f"{file_id}_{file.filename}"
     file_path = f"{UPLOAD_DIR}/{filename}"
@@ -125,11 +122,6 @@ async def upload_pdf(
     modif_partielle_enregistree = False
 
     if modif_partielle:
-        # NOUVEAU : toujours stocker l'info détectée sur le document lui-même,
-        # que la circulaire visée (modif_partielle["ref_circulaire"]) existe
-        # déjà en base ou non. Avant, rien n'était enregistré si l'ancienne
-        # circulaire n'était pas encore uploadée, donc l'info restait
-        # invisible partout sauf sur le message de succès de l'upload lui-même.
         doc.modifie_article_numero = modif_partielle["numero_article"]
         doc.modifie_ref_circulaire = modif_partielle["ref_circulaire"]
         db.commit()
@@ -195,11 +187,6 @@ async def upload_pdf(
                 doc.candidat_suggere_score = round(candidat["score"], 3)
                 db.commit()
 
-        # ── NOUVEAU : invalidation du cache après un upload réussi. Un
-        # nouvel upload change toujours au moins un des deux caches
-        # (documents_list : nouvelle ligne ; retrieve : nouveaux chunks
-        # indexés, et potentiellement une ancienne circulaire passée à
-        # "expire" ou un article devenu obsolète).
         cache_invalidate_namespace("documents_list")
         cache_invalidate_namespace("retrieve")
 
@@ -209,13 +196,10 @@ async def upload_pdf(
             "doc_id": doc.id,
             "numero_reference": numero_reference,
             "remplace_doc_id": doc.remplace_id,
-            # CORRECTION : référence lisible de l'ANCIENNE circulaire remplacée
-            # (c'est ça qu'il faut afficher côté front, pas l'id interne brut)
             "remplace_numero_reference": ancien_doc.numero_reference if (doc.remplace_id and ancien_doc) else None,
             "remplace_nom_fichier": ancien_doc.original_name if (doc.remplace_id and ancien_doc) else None,
             "a_verifier": doc.a_verifier,
             "candidat_suggere_id": doc.candidat_suggere_id,
-            # NOUVEAU : info sur la modification partielle si détectée
             "modification_partielle": {
                 "numero_article": modif_partielle["numero_article"],
                 "ref_circulaire": modif_partielle["ref_circulaire"],
@@ -233,10 +217,6 @@ def list_documents(current_user=Depends(get_current_user), db: Session = Depends
     if current_user["role"] != "ADMIN":
         raise HTTPException(403)
 
-    # ── NOUVEAU : cache -- cette liste est rechargée à chaque ouverture de
-    # la page Documents côté front, mais ne change qu'aux évènements
-    # d'écriture (upload, suppression, confirmation, rejet de suggestion),
-    # qui invalident tous explicitement ce namespace ci-dessous.
     cache_hit = cache_get("documents_list", "all")
     if cache_hit is not None:
         return cache_hit
@@ -244,9 +224,6 @@ def list_documents(current_user=Depends(get_current_user), db: Session = Depends
     docs = db.query(Document).order_by(Document.upload_date.desc()).all()
     result = []
     for d in docs:
-        # CORRECTION : résoudre les id de remplacement en références lisibles
-        # (numero_reference), pas juste l'id interne — c'est ce qui doit
-        # s'afficher côté front, pas "remplace_id: 17"
         remplace_ref, remplace_nom = None, None
         if d.remplace_id:
             ancien = db.query(Document).filter(Document.id == d.remplace_id).first()
@@ -259,12 +236,6 @@ def list_documents(current_user=Depends(get_current_user), db: Session = Depends
             if nouveau:
                 remplacee_par_ref, remplacee_par_nom = nouveau.numero_reference, nouveau.original_name
 
-        # NOUVEAU : modifications partielles (article par article), lues
-        # directement depuis Document.modifie_article_numero /
-        # modifie_ref_circulaire -- toujours renseignés dès la détection,
-        # que la circulaire visée existe déjà en base ou non. (L'ancienne
-        # version dépendait de ModificationArticle, qui ne s'enregistre que
-        # si l'ancienne circulaire est déjà présente -- donc invisible sinon.)
         modifie_articles = []
         if d.modifie_article_numero and d.modifie_ref_circulaire:
             cible = db.query(Document).filter(
@@ -277,9 +248,6 @@ def list_documents(current_user=Depends(get_current_user), db: Session = Depends
                 "circulaire_en_base": cible is not None,  # utile pour signaler "pas encore uploadée"
             })
 
-        # Sens inverse : quels autres documents déclarent modifier UN
-        # ARTICLE de celui-ci (recherche par référence, pas par FK, pour la
-        # même raison que ci-dessus).
         modifie_par_articles = []
         if d.numero_reference:
             modificateurs = db.query(Document).filter(
@@ -294,22 +262,18 @@ def list_documents(current_user=Depends(get_current_user), db: Session = Depends
 
         result.append({
             "id": d.id, "nom": d.original_name, "categorie": d.categorie,
-            # .isoformat() : datetime brut n'est pas sérialisable en JSON
-            # pour le cache Redis -- une chaîne ISO l'est, et le front la
-            # parse déjà via `new Date(...)` donc rien à changer côté front.
+
             "statut": d.status, "chunks": d.chunk_count, "date": d.upload_date.isoformat() if d.upload_date else None,
             "numero_reference": d.numero_reference,
             "statut_validite": d.statut_validite.value if d.statut_validite else None,
             "remplace_id": d.remplace_id,
             "remplacee_par_id": d.remplacee_par_id,
-            # ── NOUVEAU : références lisibles (pas d'id bruts) ──
-            "remplace_numero_reference": remplace_ref,       # cette circulaire remplace X
+            "remplace_numero_reference": remplace_ref,      
             "remplace_nom_fichier": remplace_nom,
-            "remplacee_par_numero_reference": remplacee_par_ref,  # cette circulaire est remplacée par Y
+            "remplacee_par_numero_reference": remplacee_par_ref,  
             "remplacee_par_nom_fichier": remplacee_par_nom,
-            # ── NOUVEAU : modifications partielles (article par article) ──
-            "modifie_articles": modifie_articles,          # ce doc modifie l'article X d'une autre circulaire
-            "modifie_par_articles": modifie_par_articles,  # un article de ce doc a été modifié par une autre circulaire
+            "modifie_articles": modifie_articles,          
+            "modifie_par_articles": modifie_par_articles, 
             "a_verifier": d.a_verifier,
         })
 
@@ -331,7 +295,6 @@ def list_documents_a_verifier(current_user=Depends(get_current_user), db: Sessio
         result.append({
             "id": d.id, "nom": d.original_name, "numero_reference": d.numero_reference,
             "date": d.upload_date,
-            # ── NOUVEAU : suggestion issue de la similarité de contenu (cas 3)
             "candidat_suggere_id": d.candidat_suggere_id,
             "candidat_suggere_nom": candidat_nom,
             "candidat_suggere_score": d.candidat_suggere_score,
@@ -364,11 +327,6 @@ def confirmer_remplacement(
     doc.a_verifier = False
     db.commit()
 
-    # NOUVEAU : la base est déjà confirmée à ce stade -- si Qdrant est
-    # injoignable (conteneur arrêté, mauvais QDRANT_URL, etc.), on ne veut
-    # pas faire planter toute la requête en 500 pour un problème de
-    # synchronisation secondaire. On le signale plutôt via un avertissement
-    # dans la réponse, visible côté front, au lieu d'une erreur opaque.
     qdrant_warning = None
     try:
         mettre_a_jour_statut_qdrant(ancien_doc.id, "expire")
@@ -376,12 +334,6 @@ def confirmer_remplacement(
         print(f"Erreur mise à jour Qdrant (confirmer-remplacement, doc {ancien_doc.id}) : {e}")
         qdrant_warning = "Remplacement confirmé en base, mais la synchronisation Qdrant a échoué — vérifiez que Qdrant est bien démarré."
 
-    # ── NOUVEAU : invalidation -- CRITIQUE ici. Sans ça, le cache de
-    # recherche ("retrieve") pourrait continuer à servir des chunks de
-    # ancien_doc comme s'ils étaient encore actifs, jusqu'à expiration du
-    # TTL (10 min). Invalidation systématique même si qdrant_warning est
-    # présent : l'état en base a bien changé, c'est ce qui compte pour le
-    # cache Redis (indépendant de Qdrant).
     cache_invalidate_namespace("documents_list")
     cache_invalidate_namespace("retrieve")
 
@@ -416,10 +368,6 @@ def rejeter_suggestion(
     doc.candidat_suggere_score = None
     db.commit()
 
-    # ── NOUVEAU : invalidation -- le champ a_verifier apparaît dans la liste
-    # mise en cache ("documents_list"), donc un rejet doit aussi la vider
-    # (pas besoin de toucher "retrieve" ici : le statut_validite/contenu
-    # indexé ne change pas, seule la métadonnée de suggestion change).
     cache_invalidate_namespace("documents_list")
 
     return {"message": "Suggestion rejetée", "doc_id": doc.id}
@@ -454,10 +402,6 @@ def delete_document(
 
     db.commit()
 
-    # NOUVEAU : avant, seule la ligne en base était supprimée -- le fichier
-    # PDF restait orphelin sur le disque, et ses chunks restaient orphelins
-    # dans Qdrant (pouvant continuer à ressortir dans les réponses du RAG
-    # alors que le document n'existe plus). On nettoie les 3 maintenant.
     file_path = os.path.join(UPLOAD_DIR, doc.filename)
     if os.path.exists(file_path):
         try:
@@ -474,9 +418,6 @@ def delete_document(
     db.delete(doc)
     db.commit()
 
-    # ── NOUVEAU : invalidation -- le document supprimé peut apparaître dans
-    # des résultats de recherche déjà en cache ; ses chunks n'existent plus
-    # dans Qdrant mais le cache Redis, lui, les garderait jusqu'au TTL.
     cache_invalidate_namespace("documents_list")
     cache_invalidate_namespace("retrieve")
 
