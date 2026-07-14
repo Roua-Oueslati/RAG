@@ -2,6 +2,7 @@ from langchain.tools import tool
 from langchain_groq import ChatGroq
 from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.documents import Document as LCDocument
 from ingest import get_vector_store
 
 from langgraph.graph import StateGraph, MessagesState, START, END
@@ -44,15 +45,7 @@ def _doc_to_dict(doc) -> dict:
 
 
 def _dict_to_doc(d: dict):
-    """Reconstruit un objet Document-like minimal depuis un dict mis en cache.
-    On utilise une classe légère plutôt que langchain_core.documents.Document
-    pour rester cohérent avec ce que le reste du pipeline attend (attribut
-    .page_content et .metadata, comme un vrai Document)."""
-    class _CachedDoc:
-        def __init__(self, page_content, metadata):
-            self.page_content = page_content
-            self.metadata = metadata
-    return _CachedDoc(d["page_content"], d["metadata"])
+    return LCDocument(page_content=d["page_content"], metadata=d["metadata"])
 
 
 def enrichir_contexte_avec_nouvelles_versions(query: str, retrieved_docs: list) -> list:
