@@ -13,8 +13,11 @@ from qdrant_client.models import Filter, FieldCondition, MatchValue
 from database import SessionLocal, ModificationArticle, Document
 import re
 
+from cache import cache_get, cache_set
 import os
 
+
+RETRIEVE_CACHE_TTL = 600  # secondes
 load_dotenv()
 
 # Modèle de génération Groq
@@ -31,6 +34,26 @@ checkpointer = InMemorySaver()
 vector_store = get_vector_store()
 
 PATTERN_ARTICLE_DANS_CHUNK = r"(?:[Aa]rticle\s+(\d+))|(?:الفصل\s+(\S+))"
+
+
+def _doc_to_dict(doc) -> dict:
+    """Convertit un objet Document LangChain en dict simple (sérialisable en
+    JSON pour le cache Redis). Appelé APRÈS enrichissement, donc capture bien
+    le page_content déjà annoté (⚠️/✅/❌...), pas la version brute."""
+    return {"page_content": doc.page_content, "metadata": doc.metadata}
+
+
+def _dict_to_doc(d: dict):
+    """Reconstruit un objet Document-like minimal depuis un dict mis en cache.
+    On utilise une classe légère plutôt que langchain_core.documents.Document
+    pour rester cohérent avec ce que le reste du pipeline attend (attribut
+    .page_content et .metadata, comme un vrai Document)."""
+    class _CachedDoc:
+        def __init__(self, page_content, metadata):
+            self.page_content = page_content
+            self.metadata = metadata
+    return _CachedDoc(d["page_content"], d["metadata"])
+
 
 def enrichir_contexte_avec_nouvelles_versions(query: str, retrieved_docs: list) -> list:
     """Annote les circulaires expirées ou articles obsolètes, et injecte
@@ -124,26 +147,51 @@ def enrichir_contexte_avec_nouvelles_versions(query: str, retrieved_docs: list) 
     finally:
         db.close()
 
+
 @tool(response_format="content_and_artifact")
 def retrieve_context(query: str):
     """Retrouve les circulaires pertinentes pour répondre à la question (query)."""
 
-    retrieved_docs = vector_store.similarity_search(
-        query, k=5
-    )
+    # ── NOUVEAU : cache Redis autour de TOUT le pipeline de récupération
+    # (recherche initiale + enrichissement avec anciennes/nouvelles versions).
+    # C'est particulièrement rentable ici car enrichir_contexte_avec_nouvelles_versions
+    # peut déclencher PLUSIEURS appels similarity_search supplémentaires
+    # (un par circulaire expirée/remplaçante trouvée), en plus des requêtes
+    # SQL sur Document/ModificationArticle -- bien plus coûteux que la simple
+    # recherche vectorielle initiale.
+    #
+    # Clé de cache = texte de la question normalisé (minuscule, espaces
+    # superflus retirés). Le résultat mis en cache est déjà le contenu FINAL
+    # annoté (⚠️/✅/❌ déjà préfixés dans page_content), donc un cache hit
+    # est immédiat, sans aucun recalcul.
+    cle_requete = query.strip().lower()
+    resultat_cache = cache_get("retrieve", cle_requete)
 
-    retrieved_docs = enrichir_contexte_avec_nouvelles_versions(query, retrieved_docs)
+    if resultat_cache is not None:
+        final_docs = [_dict_to_doc(d) for d in resultat_cache]
+    else:
+        retrieved_docs = vector_store.similarity_search(query, k=5)
+        final_docs = enrichir_contexte_avec_nouvelles_versions(query, retrieved_docs)
 
-    if not retrieved_docs:
+        # On ne cache que si on a trouvé quelque chose : éviter de figer une
+        # réponse vide pendant 10 minutes si l'index vient d'être mis à jour.
+        if final_docs:
+            cache_set(
+                "retrieve", cle_requete,
+                value=[_doc_to_dict(d) for d in final_docs],
+                ttl_seconds=RETRIEVE_CACHE_TTL,
+            )
+
+    if not final_docs:
         return "Aucune information trouvée.", []
 
     serialized = "\n\n---\n\n".join(
         f"[{doc.metadata.get('source','?')} p.{doc.metadata.get('page','?')}]\n"
         f"{doc.page_content}"
-        for doc in retrieved_docs
+        for doc in final_docs
     )
 
-    return serialized, retrieved_docs
+    return serialized, final_docs
 
 tools = [retrieve_context]
 model_with_tools = model.bind_tools(tools)

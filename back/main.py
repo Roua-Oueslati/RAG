@@ -11,6 +11,8 @@ from database import get_db, init_db, Document, Conversation, ChatSession, Categ
 from rag import ask
 from ingest import index_pdf, extraire_numero_reference, detecter_remplacement, detecter_langue, detecter_candidat_semantique, detecter_modification_partielle, mettre_a_jour_statut_qdrant, supprimer_chunks_qdrant
 from auth import get_current_user, create_access_token, verify_password, get_user_from_db
+# ── NOUVEAU : cache Redis
+from cache import cache_get, cache_set, cache_invalidate_namespace
 
 app = FastAPI(title="BankRAG API")
 
@@ -193,6 +195,14 @@ async def upload_pdf(
                 doc.candidat_suggere_score = round(candidat["score"], 3)
                 db.commit()
 
+        # ── NOUVEAU : invalidation du cache après un upload réussi. Un
+        # nouvel upload change toujours au moins un des deux caches
+        # (documents_list : nouvelle ligne ; retrieve : nouveaux chunks
+        # indexés, et potentiellement une ancienne circulaire passée à
+        # "expire" ou un article devenu obsolète).
+        cache_invalidate_namespace("documents_list")
+        cache_invalidate_namespace("retrieve")
+
         return {
             "message": "Indexé",
             "chunks": nb_chunks,
@@ -222,6 +232,15 @@ async def upload_pdf(
 def list_documents(current_user=Depends(get_current_user), db: Session = Depends(get_db)):
     if current_user["role"] != "ADMIN":
         raise HTTPException(403)
+
+    # ── NOUVEAU : cache -- cette liste est rechargée à chaque ouverture de
+    # la page Documents côté front, mais ne change qu'aux évènements
+    # d'écriture (upload, suppression, confirmation, rejet de suggestion),
+    # qui invalident tous explicitement ce namespace ci-dessous.
+    cache_hit = cache_get("documents_list", "all")
+    if cache_hit is not None:
+        return cache_hit
+
     docs = db.query(Document).order_by(Document.upload_date.desc()).all()
     result = []
     for d in docs:
@@ -275,7 +294,10 @@ def list_documents(current_user=Depends(get_current_user), db: Session = Depends
 
         result.append({
             "id": d.id, "nom": d.original_name, "categorie": d.categorie,
-            "statut": d.status, "chunks": d.chunk_count, "date": d.upload_date,
+            # .isoformat() : datetime brut n'est pas sérialisable en JSON
+            # pour le cache Redis -- une chaîne ISO l'est, et le front la
+            # parse déjà via `new Date(...)` donc rien à changer côté front.
+            "statut": d.status, "chunks": d.chunk_count, "date": d.upload_date.isoformat() if d.upload_date else None,
             "numero_reference": d.numero_reference,
             "statut_validite": d.statut_validite.value if d.statut_validite else None,
             "remplace_id": d.remplace_id,
@@ -290,6 +312,8 @@ def list_documents(current_user=Depends(get_current_user), db: Session = Depends
             "modifie_par_articles": modifie_par_articles,  # un article de ce doc a été modifié par une autre circulaire
             "a_verifier": d.a_verifier,
         })
+
+    cache_set("documents_list", "all", value=result, ttl_seconds=120)
     return result
 
 
@@ -352,6 +376,15 @@ def confirmer_remplacement(
         print(f"Erreur mise à jour Qdrant (confirmer-remplacement, doc {ancien_doc.id}) : {e}")
         qdrant_warning = "Remplacement confirmé en base, mais la synchronisation Qdrant a échoué — vérifiez que Qdrant est bien démarré."
 
+    # ── NOUVEAU : invalidation -- CRITIQUE ici. Sans ça, le cache de
+    # recherche ("retrieve") pourrait continuer à servir des chunks de
+    # ancien_doc comme s'ils étaient encore actifs, jusqu'à expiration du
+    # TTL (10 min). Invalidation systématique même si qdrant_warning est
+    # présent : l'état en base a bien changé, c'est ce qui compte pour le
+    # cache Redis (indépendant de Qdrant).
+    cache_invalidate_namespace("documents_list")
+    cache_invalidate_namespace("retrieve")
+
     return {
         "message": "Remplacement confirmé",
         "doc_id": doc.id,
@@ -382,6 +415,12 @@ def rejeter_suggestion(
     doc.candidat_suggere_id = None
     doc.candidat_suggere_score = None
     db.commit()
+
+    # ── NOUVEAU : invalidation -- le champ a_verifier apparaît dans la liste
+    # mise en cache ("documents_list"), donc un rejet doit aussi la vider
+    # (pas besoin de toucher "retrieve" ici : le statut_validite/contenu
+    # indexé ne change pas, seule la métadonnée de suggestion change).
+    cache_invalidate_namespace("documents_list")
 
     return {"message": "Suggestion rejetée", "doc_id": doc.id}
 
@@ -434,6 +473,12 @@ def delete_document(
     # Suppression du document
     db.delete(doc)
     db.commit()
+
+    # ── NOUVEAU : invalidation -- le document supprimé peut apparaître dans
+    # des résultats de recherche déjà en cache ; ses chunks n'existent plus
+    # dans Qdrant mais le cache Redis, lui, les garderait jusqu'au TTL.
+    cache_invalidate_namespace("documents_list")
+    cache_invalidate_namespace("retrieve")
 
     return {"message": "Document supprimé"}
 
