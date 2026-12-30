@@ -334,6 +334,36 @@
   color: var(--bct-navy);
 }
 
+/* ─── RTL Support (Arabe) ─── */
+.rtl-text {
+  direction: rtl;
+  text-align: right;
+  unicode-bidi: isolate;
+  font-family: 'Segoe UI', 'Tahoma', 'Arial', 'Noto Sans Arabic', sans-serif;
+}
+
+.bubble-user.rtl-text {
+  border-radius: 18px 18px 18px 4px;
+}
+
+.bubble-bot.rtl-text {
+  border-radius: 18px 4px 18px 18px;
+}
+
+.rtl-text .md-list {
+  margin: 8px 20px 8px 0;
+  padding: 0;
+  direction: rtl;
+}
+
+.rtl-text .md-p {
+  text-align: right;
+}
+
+.rtl-text .sources-row {
+  direction: rtl;
+}
+
 @keyframes bubbleSlideIn {
   from {
     opacity: 0;

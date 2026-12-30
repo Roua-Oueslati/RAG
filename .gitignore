@@ -1,0 +1,37 @@
+﻿# Environnement / secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+.Python
+venv/
+.venv/
+env/
+
+# Données locales (Docker volumes / index / uploads)
+pg_data/
+qdrant_data/
+back/uploads/
+*.sqlite
+*.db
+
+# Résultats d'évaluation générés
+back/ragas_results.json
+
+# Frontend
+front/node_modules/
+front/dist/
+front/.vite/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

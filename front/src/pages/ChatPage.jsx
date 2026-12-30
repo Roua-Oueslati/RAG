@@ -57,6 +57,14 @@ function inlineFormat(text) {
   });
 }
 
+// Détecte si un texte contient principalement de l'arabe
+function isArabic(text) {
+  if (!text) return false;
+  const arabicChars = (text.match(/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length;
+  const latinChars = (text.match(/[a-zA-ZÀ-ÿ]/g) || []).length;
+  return arabicChars > latinChars;
+}
+
 function formatTime(date) {
   return new Date(date).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 }
@@ -342,7 +350,11 @@ export default function ChatPage({ toast, initialConv, onConvConsumed }) {
                 m.type === "user" ? (
                   <div key={i} className="msg-user">
                     <div className="msg-content">
-                      <div className="bubble-user">{m.text}</div>
+                      <div 
+                        className={`bubble-user ${isArabic(m.text) ? 'rtl-text' : ''}`}
+                        dir={isArabic(m.text) ? "rtl" : "ltr"}
+                        lang={isArabic(m.text) ? "ar" : "fr"}
+                      >{m.text}</div>
                       {m.time && <div className="msg-time">{formatTime(m.time)}</div>}
                     </div>
                     <div className="msg-avatar user-avatar">{userInitial}</div>
@@ -351,7 +363,11 @@ export default function ChatPage({ toast, initialConv, onConvConsumed }) {
                   <div key={i} className="msg-bot">
                     <div className="msg-avatar bot-avatar">🤖</div>
                     <div className="msg-content">
-                      <div className="bubble-bot">
+                      <div 
+                        className={`bubble-bot ${isArabic(m.text) ? 'rtl-text' : ''}`}
+                        dir={isArabic(m.text) ? "rtl" : "ltr"}
+                        lang={isArabic(m.text) ? "ar" : "fr"}
+                      >
                         <div className="bot-text">{renderMarkdown(m.text)}</div>
                         {m.sources?.length > 0 && (
                           <SourcesSection sources={m.sources} />

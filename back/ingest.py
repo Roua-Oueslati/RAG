@@ -91,6 +91,8 @@ def extraire_texte_pour_similarite(file_path: str, langue: str) -> str:
 
 # Patterns regex : détection de remplacement / abrogation
 
+CHUNK_SIZE = 1000
+CHUNK_OVERLAP = 200
 PATTERN_NUMERO_CIRCULAIRE_AR = r"(\d{1,4})\s*لسنة\s*(\d{4})"
 
 PATTERNS_REMPLACEMENT_EXPLICITE_AR = [
@@ -346,7 +348,7 @@ def load_pdf(file_path: str, metadata: dict) -> list:
                             "page": page_num + 1,
                             "categorie": metadata.get("categorie", "general"),
                             "circulaire_id": metadata.get("circulaire_id", ""),
-                            "numero_reference": metadata.get("numero_reference", ""),
+                            "reference": metadata.get("numero_reference", ""),
                             "statut_validite": metadata.get("statut_validite", "actif"),
                             "langue": metadata.get("langue", ""),
                         }
@@ -361,8 +363,8 @@ def split_documents(docs: list) -> list:
     (chevauchement = évite de couper une phrase importante pile à la
     frontière entre deux chunks)."""
     text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=512,
-        chunk_overlap=50,
+        chunk_size=1024,
+        chunk_overlap=200,
         add_start_index=True,
     )
     chunks = text_splitter.split_documents(docs)

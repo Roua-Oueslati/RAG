@@ -1,6 +1,6 @@
-from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from datetime import datetime
@@ -11,16 +11,25 @@ from database import get_db, init_db, Document, Conversation, ChatSession, Categ
 from rag import ask
 from ingest import index_pdf, extraire_numero_reference, detecter_remplacement, detecter_langue, detecter_candidat_semantique, detecter_modification_partielle, mettre_a_jour_statut_qdrant, supprimer_chunks_qdrant
 from auth import get_current_user, create_access_token, verify_password, get_user_from_db
-# ── NOUVEAU : cache Redis
 from cache import cache_get, cache_set, cache_invalidate_namespace
 
 app = FastAPI(title="BankRAG API")
 
 
 app.add_middleware(CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=True,
-    allow_methods=["*"], allow_headers=["*"])
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Erreur interne du serveur: {str(exc)}"},
+    )
 
 UPLOAD_DIR = "uploads"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
